@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+web-build/
+.env
+!.env.example
+.env.local
+backend/.env
+!backend/.env.example
+backend/models/*.pt
+__pycache__/
+*.py[cod]
+.venv/
