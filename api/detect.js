@@ -1,16 +1,224 @@
-function readEnv(names) {
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(__dirname, '..');
+
+const SYSTEM_KEY_PREFIXES = [
+  'npm_',
+  'vercel_',
+  'node_',
+  'git_',
+  'github_',
+  'vscode_',
+  'windows',
+  'program',
+  'system',
+  'common',
+  'allusers',
+  'appdata',
+  'localappdata',
+  'onedrive',
+  'processor',
+  'computername',
+  'logonserver',
+  'comspec',
+  'windir',
+  'psmodule',
+  'chocolatey',
+];
+
+function readTextFileSmart(filePath) {
+  const buf = fs.readFileSync(filePath);
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    return buf.slice(2).toString('utf16le');
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.allocUnsafe(buf.length - 2);
+    for (let i = 2; i + 1 < buf.length; i += 2) {
+      swapped[i - 2] = buf[i + 1];
+      swapped[i - 1] = buf[i];
+    }
+    return swapped.toString('utf16le');
+  }
+  return buf.toString('utf8').replace(/^\uFEFF/, '');
+}
+
+function parseEnvLine(line) {
+  const cleaned = line.replace(/[\uFEFF\u0000]/g, '').trim();
+  if (!cleaned || cleaned.startsWith('#')) return null;
+
+  const withoutExport = cleaned.replace(/^export\s+/i, '').trim();
+  const eqIndex = withoutExport.indexOf('=');
+
+  let rawKey = '';
+  let rawVal = '';
+
+  if (eqIndex > 0) {
+    rawKey = withoutExport.slice(0, eqIndex).trim();
+    rawVal = withoutExport.slice(eqIndex + 1).trim();
+  } else {
+    const colonMatch = withoutExport.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/);
+    if (!colonMatch) return null;
+    rawKey = colonMatch[1].trim();
+    rawVal = colonMatch[2].trim();
+  }
+
+  if (!rawKey) return null;
+
+  if (
+    (rawVal.startsWith('"') && rawVal.endsWith('"')) ||
+    (rawVal.startsWith("'") && rawVal.endsWith("'"))
+  ) {
+    rawVal = rawVal.slice(1, -1).trim();
+  }
+
+  return { key: rawKey, val: rawVal };
+}
+
+export function loadLocalEnv() {
+  if (process.env.VERCEL) {
+    return { filesLoaded: [], keysFound: [], searchedDirs: [] };
+  }
+
+  const dirs = Array.from(
+    new Set([
+      projectRoot,
+      process.cwd(),
+      path.join(projectRoot, 'api'),
+      path.join(projectRoot, 'public'),
+    ])
+  );
+
+  const fileNames = [
+    '.env.txt',
+    'env.txt',
+    'env',
+    '.env',
+    '.env.development',
+    '.env.production',
+    '.env.local',
+    '.env.development.local',
+  ];
+
+  const filesLoaded = [];
+  const keysFound = new Set();
+
+  for (const dir of dirs) {
+    for (const fileName of fileNames) {
+      const fullPath = path.join(dir, fileName);
+      try {
+        if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
+        const text = readTextFileSmart(fullPath);
+        let parsedAny = false;
+
+        for (const line of text.split(/\r?\n/)) {
+          const entry = parseEnvLine(line);
+          if (!entry) continue;
+          process.env[entry.key] = entry.val;
+          keysFound.add(entry.key);
+          parsedAny = true;
+        }
+
+        if (parsedAny || fs.statSync(fullPath).size >= 0) {
+          filesLoaded.push(fullPath);
+        }
+      } catch {
+        // Ignore unreadable paths
+      }
+    }
+  }
+
+  return {
+    filesLoaded,
+    keysFound: Array.from(keysFound),
+    searchedDirs: dirs,
+  };
+}
+
+function compactKey(key) {
+  return String(key || '')
+    .replace(/[\uFEFF\u0000]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function isSystemKey(key) {
+  const lower = String(key || '').toLowerCase();
+  return SYSTEM_KEY_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function readExactEnv(names) {
   const entries = Object.entries(process.env);
   for (const name of names) {
-    const target = name.toLowerCase();
+    const target = compactKey(name);
     for (const [key, val] of entries) {
-      if (key.replace(/^\uFEFF/, '').trim().toLowerCase() === target) {
-        if (typeof val === 'string' && val.trim()) {
-          return val.trim();
-        }
+      if (compactKey(key) === target && typeof val === 'string' && val.trim()) {
+        return val.trim();
       }
     }
   }
   return '';
+}
+
+function readFuzzyEnv(type) {
+  for (const [key, val] of Object.entries(process.env)) {
+    if (isSystemKey(key) || typeof val !== 'string' || !val.trim()) continue;
+    const norm = compactKey(key);
+    const trimmed = val.trim();
+
+    if (type === 'url') {
+      const looksLikeUrl = /^https?:\/\//i.test(trimmed);
+      const matchesName =
+        (norm.includes('ultralytic') || norm.includes('yolo') || norm.includes('model') || norm.includes('predict')) &&
+        (norm.includes('url') || norm.includes('endpoint') || norm.includes('uri') || norm.includes('link'));
+      if (looksLikeUrl && matchesName) return trimmed;
+    }
+
+    if (type === 'key') {
+      const matchesName =
+        (norm.includes('ultralytic') || norm.includes('yolo') || norm.includes('model') || norm.includes('detect')) &&
+        (norm.includes('key') || norm.includes('token') || norm.includes('secret'));
+      if (matchesName) return trimmed;
+    }
+  }
+  return '';
+}
+
+export function resolveConfig() {
+  const localInfo = loadLocalEnv();
+
+  const modelUrl =
+    readExactEnv([
+      'ULTRALYTICS_MODEL_URL',
+      'EXPO_PUBLIC_ULTRALYTICS_MODEL_URL',
+      'ULTRALYTICS_API_URL',
+      'ULTRALYTICS_ENDPOINT',
+      'ULTRALYTICS_URL',
+      'ULTRA_MODEL_URL',
+      'MODEL_URL',
+      'MODEL_ENDPOINT',
+      'PREDICT_URL',
+      'API_URL',
+      'ultralytice-model-url',
+    ]) || readFuzzyEnv('url');
+
+  const apiKey =
+    readExactEnv([
+      'ULTRALYTICS_API_KEY',
+      'EXPO_PUBLIC_ULTRALYTICS_API_KEY',
+      'ULTRALYTICS_KEY',
+      'ULTRALYTICS_TOKEN',
+      'ULTRA_API_KEY',
+      'MODEL_API_KEY',
+      'API_KEY',
+    ]) || readFuzzyEnv('key');
+
+  const targetClass = readExactEnv(['TARGET_CLASS', 'EXPO_PUBLIC_TARGET_CLASS']) || 'Princess';
+
+  return { modelUrl, apiKey, targetClass, localInfo };
 }
 
 function normalizeDetections(results, { targetClass, confidence, imageWidth, imageHeight }) {
@@ -97,40 +305,44 @@ function buildUpstreamRequest(modelUrl, apiKey, blob, fileName, confidence) {
   };
 }
 
+function buildMissingMessage(modelUrl, apiKey, localInfo) {
+  const missing = [];
+  if (!modelUrl) missing.push('ULTRALYTICS_MODEL_URL');
+  if (!apiKey) missing.push('ULTRALYTICS_API_KEY');
+
+  if (process.env.VERCEL) {
+    return `Missing ${missing.join(' and ')} in Vercel Environment Variables (check Production scope and Redeploy).`;
+  }
+
+  if (localInfo.filesLoaded.length === 0) {
+    return `Missing ${missing.join(' and ')}. No .env file found in ${projectRoot}.`;
+  }
+
+  if (localInfo.keysFound.length === 0) {
+    return `Missing ${missing.join(' and ')}. Loaded ${localInfo.filesLoaded[0]}, but it has no valid KEY=VALUE lines.`;
+  }
+
+  return `Missing ${missing.join(' and ')}. Keys found in your env file: [${localInfo.keysFound.join(', ')}].`;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
-  const modelUrl = readEnv([
-    'ULTRALYTICS_MODEL_URL',
-    'EXPO_PUBLIC_ULTRALYTICS_MODEL_URL',
-    'ULTRALYTICS_API_URL',
-    'ULTRA_MODEL_URL',
-    'MODEL_URL',
-    'ultralytics-model-url',
-    'ultralytice-model-url',
-  ]);
-  const apiKey = readEnv([
-    'ULTRALYTICS_API_KEY',
-    'EXPO_PUBLIC_ULTRALYTICS_API_KEY',
-    'ULTRA_API_KEY',
-    'API_KEY',
-    'ultralytics-api-key',
-  ]);
-  const targetClass = readEnv(['TARGET_CLASS']) || 'Princess';
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+
+  const { modelUrl, apiKey, targetClass, localInfo } = resolveConfig();
 
   if (req.method === 'GET') {
-    const missing = [];
-    if (!modelUrl) missing.push('ULTRALYTICS_MODEL_URL');
-    if (!apiKey) missing.push('ULTRALYTICS_API_KEY');
-    const configured = missing.length === 0;
-
+    const configured = Boolean(modelUrl && apiKey);
     return res.status(200).json({
       ok: true,
       configured,
       target_class: targetClass,
       message: configured
         ? `Ready · Detecting ${targetClass}`
-        : `Missing: ${missing.join(' and ')}`,
+        : buildMissingMessage(modelUrl, apiKey, localInfo),
     });
   }
 
@@ -139,11 +351,8 @@ export default async function handler(req, res) {
   }
 
   if (!modelUrl || !apiKey) {
-    const missing = [];
-    if (!modelUrl) missing.push('ULTRALYTICS_MODEL_URL');
-    if (!apiKey) missing.push('ULTRALYTICS_API_KEY');
     return res.status(503).json({
-      detail: `Missing ${missing.join(' and ')} in environment variables.`,
+      detail: buildMissingMessage(modelUrl, apiKey, localInfo),
     });
   }
 

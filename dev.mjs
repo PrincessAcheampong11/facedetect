@@ -2,38 +2,24 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import detectHandler from './api/detect.js';
+import detectHandler, { resolveConfig } from './api/detect.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, 'public');
 
-const envCandidates = ['.env', '.env.local', '.env.txt'];
-let loadedEnvFile = null;
-
-for (const candidate of envCandidates) {
-  const fullPath = path.join(__dirname, candidate);
-  if (!fs.existsSync(fullPath)) continue;
-
-  const raw = fs.readFileSync(fullPath, 'utf8').replace(/^\uFEFF/, '');
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).replace(/^\uFEFF/, '').trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
-    if (key) process.env[key] = val;
-  }
-
-  loadedEnvFile = fullPath;
-  break;
-}
-
-if (loadedEnvFile) {
-  console.log(`Loaded environment file: ${loadedEnvFile}`);
+const startup = resolveConfig();
+if (startup.localInfo.filesLoaded.length > 0) {
+  console.log('Loaded env file(s):', startup.localInfo.filesLoaded.join(', '));
+  console.log('Detected env keys:', startup.localInfo.keysFound.join(', ') || '(none)');
 } else {
-  console.log(`No .env file found in: ${__dirname}`);
+  console.log('No .env file found. Searched:', startup.localInfo.searchedDirs.join(', '));
 }
+console.log(
+  'Config status:',
+  startup.modelUrl && startup.apiKey
+    ? `READY (Target: ${startup.targetClass})`
+    : `MISSING ->${!startup.modelUrl ? ' ULTRALYTICS_MODEL_URL' : ''}${!startup.apiKey ? ' ULTRALYTICS_API_KEY' : ''}`
+);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
