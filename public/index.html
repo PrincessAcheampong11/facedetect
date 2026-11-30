@@ -16,25 +16,21 @@
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
-
     <script>
       window.__PRINCESS_CONFIG__ = {
-        modelUrl: '',
-        apiKey: '',
+        modelUrl: 'YOUR_ULTRALYTICS_MODEL_URL',
+        apiKey: 'YOUR_ULTRALYTICS_API_KEY',
         targetClass: 'Princess',
       };
-
       window.addEventListener('beforeinstallprompt', (event) => {
         event.preventDefault();
         window.__pwaInstallPrompt = event;
         window.dispatchEvent(new CustomEvent('princess:installprompt', { detail: event }));
       });
-
       window.addEventListener('appinstalled', () => {
         window.__pwaInstallPrompt = null;
         window.dispatchEvent(new CustomEvent('princess:appinstalled'));
       });
-
       if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('/sw.js').catch((error) => {
