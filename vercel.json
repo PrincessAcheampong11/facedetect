@@ -1,20 +1,7 @@
 {
-  "installCommand": "npm install && npm --prefix backend install",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
   "rewrites": [
-    {
-      "source": "/health",
-      "destination": "/backend/server.mjs"
-    },
-    {
-      "source": "/predict",
-      "destination": "/backend/server.mjs"
-    },
-    {
-      "source": "/api/(.*)",
-      "destination": "/backend/server.mjs"
-    },
     {
       "source": "/(.*)",
       "destination": "/index.html"
