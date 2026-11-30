@@ -1,7 +1,14 @@
 function readEnv(names) {
+  const entries = Object.entries(process.env);
   for (const name of names) {
-    const val = process.env[name];
-    if (typeof val === 'string' && val.trim()) return val.trim();
+    const target = name.toLowerCase();
+    for (const [key, val] of entries) {
+      if (key.replace(/^\uFEFF/, '').trim().toLowerCase() === target) {
+        if (typeof val === 'string' && val.trim()) {
+          return val.trim();
+        }
+      }
+    }
   }
   return '';
 }
@@ -95,24 +102,35 @@ export default async function handler(req, res) {
 
   const modelUrl = readEnv([
     'ULTRALYTICS_MODEL_URL',
+    'EXPO_PUBLIC_ULTRALYTICS_MODEL_URL',
+    'ULTRALYTICS_API_URL',
+    'ULTRA_MODEL_URL',
+    'MODEL_URL',
     'ultralytics-model-url',
     'ultralytice-model-url',
   ]);
   const apiKey = readEnv([
     'ULTRALYTICS_API_KEY',
+    'EXPO_PUBLIC_ULTRALYTICS_API_KEY',
+    'ULTRA_API_KEY',
+    'API_KEY',
     'ultralytics-api-key',
   ]);
   const targetClass = readEnv(['TARGET_CLASS']) || 'Princess';
 
   if (req.method === 'GET') {
-    const configured = Boolean(modelUrl && apiKey);
+    const missing = [];
+    if (!modelUrl) missing.push('ULTRALYTICS_MODEL_URL');
+    if (!apiKey) missing.push('ULTRALYTICS_API_KEY');
+    const configured = missing.length === 0;
+
     return res.status(200).json({
       ok: true,
       configured,
       target_class: targetClass,
       message: configured
         ? `Ready · Detecting ${targetClass}`
-        : 'Missing ULTRALYTICS_MODEL_URL or ULTRALYTICS_API_KEY in environment variables.',
+        : `Missing: ${missing.join(' and ')}`,
     });
   }
 
@@ -121,8 +139,11 @@ export default async function handler(req, res) {
   }
 
   if (!modelUrl || !apiKey) {
+    const missing = [];
+    if (!modelUrl) missing.push('ULTRALYTICS_MODEL_URL');
+    if (!apiKey) missing.push('ULTRALYTICS_API_KEY');
     return res.status(503).json({
-      detail: 'Set ULTRALYTICS_MODEL_URL and ULTRALYTICS_API_KEY in Vercel and redeploy.',
+      detail: `Missing ${missing.join(' and ')} in environment variables.`,
     });
   }
 
