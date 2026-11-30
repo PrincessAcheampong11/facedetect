@@ -4,26 +4,31 @@ A small Expo app that detects the configured `princess` class and draws a box ar
 
 ## Setup
 
-Use Node.js 22.13 or newer. In one terminal, configure and run the API:
+Use Node.js 22.13 or newer. Install the root app and configure both environment files:
 
 ```powershell
-cd "C:\path\to\detection\backend"
+cd "C:\path\to\detection"
 npm install
 Copy-Item .env.example .env
-# Edit .env and set the model URL and API key.
-npm run dev
+npm --prefix backend install
+Copy-Item backend\.env.example backend\.env
+```
+
+Set the model URL and API key in `backend\.env`. Then run the API from the project root in one terminal:
+
+```powershell
+cd "C:\path\to\detection"
+npm run api
 ```
 
 In another terminal, run the app:
 
 ```powershell
 cd "C:\path\to\detection"
-npm install
-Copy-Item .env.example .env
 npm start
 ```
 
-Open the web app with `w` in the Expo terminal, or scan the QR code with Expo Go. For a physical phone, set `EXPO_PUBLIC_API_URL` in the root `.env` to your computer's LAN address, such as `http://192.168.1.25:8000`. For the Android emulator use `http://10.0.2.2:8000`.
+The detector API must be running for image detection. The app checks it when opened and has a **Retry** button if it is unavailable. Open the web app with `w` in the Expo terminal, or scan the QR code with Expo Go. For a physical phone, set `EXPO_PUBLIC_API_URL` in the root `.env` to your computer's LAN address, such as `http://192.168.1.25:8000`. For the Android emulator use `http://10.0.2.2:8000`.
 
 The backend expects the full Ultralytics predict URL and a private API key in `backend/.env`. Set `TARGET_CLASS` to the exact class name produced by your model. Add the deployed website origin to `CLIENT_ORIGINS` when hosting the app.
 

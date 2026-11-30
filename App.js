@@ -17,7 +17,7 @@ const CONFIDENCE_OPTIONS = [0.25, 0.5, 0.75];
 
 export default function App() {
   const { width: screenWidth } = useWindowDimensions();
-  const previewWidth = Math.min(Math.max(screenWidth - 40, 280), 900);
+  const previewWidth = Math.min(Math.max(screenWidth - 32, 0), 900);
   const [asset, setAsset] = useState(null);
   const [confidence, setConfidence] = useState(0.25);
   const [prediction, setPrediction] = useState(null);
@@ -25,6 +25,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [serviceMessage, setServiceMessage] = useState('Checking detector…');
   const [modelReady, setModelReady] = useState(false);
+  const [checkingService, setCheckingService] = useState(true);
+  const [healthCheck, setHealthCheck] = useState(0);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installHelp, setInstallHelp] = useState('');
   const [isInstalled, setIsInstalled] = useState(false);
@@ -36,8 +38,13 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_URL}/health`)
-      .then(async (response) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    setCheckingService(true);
+
+    async function checkService() {
+      try {
+        const response = await fetch(`${API_URL}/health`, { signal: controller.signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || 'Detector service is unavailable.');
         if (!active) return;
@@ -48,15 +55,24 @@ export default function App() {
           setModelReady(false);
           setServiceMessage(data.message || 'Ultralytics endpoint is not configured.');
         }
-      })
-      .catch(() => {
+      } catch {
         if (active) {
           setModelReady(false);
-          setServiceMessage('Detector API not connected');
+          setServiceMessage('Detector API not connected. Check that the backend is running and EXPO_PUBLIC_API_URL points to it.');
         }
-      });
-    return () => { active = false; };
-  }, []);
+      } finally {
+        clearTimeout(timeout);
+        if (active) setCheckingService(false);
+      }
+    }
+
+    checkService();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [healthCheck]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
@@ -73,8 +89,10 @@ export default function App() {
       setIsInstalled(true);
       setInstallPrompt(null);
       setInstallHelp('');
+      window.__pwaInstallPrompt = null;
     };
 
+    setInstallPrompt(window.__pwaInstallPrompt || null);
     window.addEventListener('beforeinstallprompt', handleInstallPrompt);
     window.addEventListener('appinstalled', handleInstalled);
     return () => {
@@ -152,6 +170,7 @@ export default function App() {
         setInstallHelp('The install prompt could not be opened. Use your browser menu to install the app.');
       } finally {
         setInstallPrompt(null);
+        window.__pwaInstallPrompt = null;
       }
       return;
     }
@@ -192,6 +211,17 @@ export default function App() {
         <View style={styles.statusRow}>
           <View style={[styles.statusDot, modelReady ? styles.statusReady : styles.statusOff]} />
           <Text style={styles.statusText}>{serviceMessage}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry detector connection"
+            disabled={checkingService}
+            onPress={() => setHealthCheck((value) => value + 1)}
+            style={styles.retryButton}
+          >
+            {checkingService
+              ? <ActivityIndicator size="small" color="#2364AA" />
+              : <Text style={styles.retryButtonText}>Retry</Text>}
+          </Pressable>
         </View>
 
         <View style={styles.actions}>
@@ -295,11 +325,13 @@ const styles = StyleSheet.create({
   installHelp: { color: '#526579', fontSize: 13, lineHeight: 19, marginBottom: 12 },
   title: { color: '#14263D', fontSize: 34, fontWeight: '800', letterSpacing: -0.6, marginBottom: 8 },
   subtitle: { color: '#5D6B7B', fontSize: 16, lineHeight: 24, maxWidth: 720 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 18, marginBottom: 18 },
+  statusRow: { width: '100%', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 18, marginBottom: 18 },
   statusDot: { width: 9, height: 9, borderRadius: 5 },
   statusReady: { backgroundColor: '#18A566' },
   statusOff: { backgroundColor: '#D59A24' },
-  statusText: { color: '#58697A', fontSize: 13 },
+  statusText: { color: '#58697A', fontSize: 13, flexShrink: 1 },
+  retryButton: { minWidth: 48, minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  retryButtonText: { color: '#2364AA', fontSize: 13, fontWeight: '700' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 18 },
   secondaryButton: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D8E1EB', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 18 },
   secondaryButtonText: { color: '#203954', fontSize: 14, fontWeight: '700' },
