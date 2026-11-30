@@ -10,7 +10,6 @@ body {
   background-color: #f4f7fb;
   color: #14263d;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  overflow-y: auto;
 }
 
 #root {
@@ -22,7 +21,7 @@ body {
 
 .shell {
   width: 100%;
-  max-width: 980px;
+  max-width: 960px;
 }
 
 .topline {
@@ -56,7 +55,6 @@ body {
 .brand-name {
   font-size: 16px;
   font-weight: 700;
-  color: #14263d;
 }
 
 .install-btn {
@@ -87,7 +85,6 @@ body {
   font-size: 34px;
   font-weight: 800;
   letter-spacing: -0.6px;
-  color: #14263d;
 }
 
 .subtitle {
@@ -111,6 +108,7 @@ body {
   height: 9px;
   border-radius: 50%;
   background-color: #d59a24;
+  flex-shrink: 0;
 }
 
 .status-dot.ready {
@@ -120,6 +118,21 @@ body {
 .status-text {
   color: #58697a;
   font-size: 13px;
+}
+
+.retry-btn {
+  background: transparent;
+  border: none;
+  color: #2364aa;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.retry-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .actions {
@@ -149,7 +162,7 @@ body {
   width: 100%;
   max-width: 900px;
   min-height: 260px;
-  border: 1px dashed #bdd0e1;
+  border: 1.5px dashed #bdd0e1;
   border-radius: 18px;
   background-color: #ffffff;
   display: flex;
@@ -159,6 +172,12 @@ body {
   cursor: pointer;
   padding: 24px;
   text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dropzone.dragging {
+  border-color: #2364aa;
+  background-color: #eef5fc;
 }
 
 .drop-icon {
@@ -197,7 +216,7 @@ body {
 .box {
   position: absolute;
   border: 3px solid #22d47a;
-  background-color: rgba(34, 212, 122, 0.06);
+  background-color: rgba(34, 212, 122, 0.08);
   pointer-events: none;
 }
 
@@ -206,7 +225,7 @@ body {
   left: 0;
   background-color: #123d2a;
   color: #ffffff;
-  padding: 3px 6px;
+  padding: 3px 7px;
   border-radius: 4px;
   font-size: 12px;
   font-weight: 700;
