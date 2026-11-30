@@ -5,7 +5,8 @@
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
     "start": "expo start",
-    "api": "npm --prefix backend run dev",
+    "build": "expo export --platform web",
+    "api": "npm --prefix backend start",
     "test": "npm --prefix backend test",
     "web": "expo start --web",
     "android": "expo start --android",

@@ -12,7 +12,10 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const API_URL = (
+  process.env.EXPO_PUBLIC_API_URL ||
+  (Platform.OS === 'web' ? '' : 'http://127.0.0.1:8000')
+).replace(/\/$/, '');
 const CONFIDENCE_OPTIONS = [0.25, 0.5, 0.75];
 
 export default function App() {

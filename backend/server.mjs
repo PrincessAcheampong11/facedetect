@@ -1,31 +1,34 @@
 import express from 'express';
+import multer from 'multer';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeDetections } from './detections.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const distDir = path.resolve(__dirname, '../dist');
 const publicDir = path.resolve(__dirname, '../public');
 
 const app = express();
-const port = Number(process.env.PORT || 3000);
+const port = Number(process.env.PORT || 8000);
 
-const modelUrl = (process.env.ULTRALYTICS_MODEL_URL || '').trim();
-const apiKey = (process.env.ULTRALYTICS_API_KEY || '').trim();
+const modelUrl = (
+  process.env.ULTRALYTICS_MODEL_URL ||
+  process.env['ultralytics-model-url'] ||
+  ''
+).trim();
+const apiKey = (
+  process.env.ULTRALYTICS_API_KEY ||
+  process.env['ultralytics-api-key'] ||
+  ''
+).trim();
 const targetClass = (process.env.TARGET_CLASS || 'Princess').trim();
 const defaultConfidence = Number(process.env.MIN_CONFIDENCE || 0.25);
 
-let uploadMiddleware = (_req, _res, next) => next();
-try {
-  const { default: multer } = await import('multer');
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: 10 * 1024 * 1024 },
-  });
-  uploadMiddleware = upload.single('file');
-} catch {
-  // Fallback if multer is not installed
-}
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -36,9 +39,10 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '15mb' }));
+app.use(express.static(distDir));
 app.use(express.static(publicDir));
 
-app.get('/health', (_req, res) => {
+function handleHealth(_req, res) {
   const configured = Boolean(modelUrl && apiKey);
   res.json({
     ok: true,
@@ -46,14 +50,14 @@ app.get('/health', (_req, res) => {
     target_class: targetClass,
     message: configured
       ? undefined
-      : 'Set ULTRALYTICS_MODEL_URL and ULTRALYTICS_API_KEY in environment variables.',
+      : 'Set ULTRALYTICS_MODEL_URL and ULTRALYTICS_API_KEY in Vercel Environment Variables.',
   });
-});
+}
 
-async function runDetection(req, res) {
+async function handlePredict(req, res) {
   if (!modelUrl || !apiKey) {
     return res.status(503).json({
-      detail: 'Ultralytics endpoint is not configured. Set ULTRALYTICS_MODEL_URL and ULTRALYTICS_API_KEY.',
+      detail: 'Ultralytics endpoint is not configured on the server.',
     });
   }
 
@@ -81,25 +85,29 @@ async function runDetection(req, res) {
         },
         body: formData,
       });
+    } else if (req.body?.results) {
+      const detections = normalizeDetections(req.body.results, {
+        targetClass: requestedClass,
+        confidence: Number.isFinite(confidence) ? confidence : 0.25,
+        imageWidth,
+        imageHeight,
+      });
+      if (detections === null) {
+        return res.status(400).json({
+          detail: 'Valid imageWidth and imageHeight are required for pixel bounding boxes.',
+        });
+      }
+      return res.json({ detections, count: detections.length });
     } else {
-      upstreamRes = await fetch(modelUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          image: req.body?.image,
-          results: req.body?.results,
-          conf: Number.isFinite(confidence) ? confidence : 0.25,
-        }),
+      return res.status(400).json({
+        detail: 'No image file was uploaded in field "file".',
       });
     }
 
     if (!upstreamRes.ok) {
-      const text = await upstreamRes.text();
+      const errText = await upstreamRes.text();
       return res.status(upstreamRes.status).json({
-        detail: `Ultralytics API error (${upstreamRes.status}): ${text.slice(0, 300)}`,
+        detail: `Ultralytics API error (${upstreamRes.status}): ${errText.slice(0, 300)}`,
       });
     }
 
@@ -117,7 +125,7 @@ async function runDetection(req, res) {
 
     if (detections === null) {
       return res.status(400).json({
-        detail: 'Valid imageWidth and imageHeight are required to normalize pixel bounding boxes.',
+        detail: 'Valid image_width and image_height are required for pixel bounding boxes.',
       });
     }
 
@@ -132,11 +140,11 @@ async function runDetection(req, res) {
   }
 }
 
-app.post('/predict', uploadMiddleware, runDetection);
-app.post('/api/detect', uploadMiddleware, runDetection);
+app.get(['/health', '/api/health'], handleHealth);
+app.post(['/predict', '/api/predict', '/api/detect'], upload.single('file'), handlePredict);
 
 app.get('*', (_req, res) => {
-  res.sendFile(path.join(publicDir, 'index.html'));
+  res.sendFile(path.join(distDir, 'index.html'));
 });
 
 if (!process.env.VERCEL) {
